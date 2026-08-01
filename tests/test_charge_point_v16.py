@@ -15,7 +15,7 @@ import websockets
 
 from custom_components.ocpp.api import CentralSystem
 from custom_components.ocpp.button import BUTTONS
-from custom_components.ocpp.chargepoint import Metric as M
+from custom_components.ocpp.chargepoint import Metric as M, SetVariableResult
 from custom_components.ocpp.const import (
     DOMAIN as OCPP_DOMAIN,
     CONF_CPIDS,
@@ -31,7 +31,11 @@ from custom_components.ocpp.enums import (
     Profiles as prof,
 )
 from custom_components.ocpp.number import NUMBERS
-from custom_components.ocpp.switch import SWITCHES, async_setup_entry as async_setup_switch_entry
+from custom_components.ocpp.switch import (
+    SWITCHES,
+    ChargePointSwitch,
+    async_setup_entry as async_setup_switch_entry,
+)
 from custom_components.ocpp.ocppv16 import ChargePoint as ServerCP
 from ocpp.routing import on
 from ocpp.v16 import ChargePoint as cpclass, call, call_result
@@ -193,6 +197,37 @@ async def test_config_switch_is_created_before_charge_point_exists(hass):
         entity.entity_description.key == "unlock_connector_on_ev_side_disconnect"
         for entity in created_entities
     )
+
+
+@pytest.mark.parametrize(
+    "result",
+    [SetVariableResult.reboot_required, ConfigurationStatus.rejected],
+)
+async def test_config_switch_keeps_state_for_unapplied_write_result(result):
+    """The switch should not flip state for writes that the charger rejected or deferred."""
+
+    class DummyCP:
+        async def configure(self, key, value):
+            return result
+
+    class DummyCentralSystem:
+        def __init__(self):
+            self.cpids = {"cp-test": "cp-test"}
+            self.charge_points = {"cp-test": DummyCP()}
+
+    switch_desc = next(
+        desc for desc in SWITCHES if desc.key == "unlock_connector_on_ev_side_disconnect"
+    )
+    switch = ChargePointSwitch(DummyCentralSystem(), "cp-test", switch_desc)
+    switch._state = False
+
+    await switch.async_turn_on()
+
+    assert switch._state is False
+
+    await switch.async_turn_off()
+
+    assert switch._state is False
 
 
 async def test_buttons(hass, cpid, socket_enabled):

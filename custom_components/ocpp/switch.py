@@ -18,9 +18,8 @@ from homeassistant.helpers.entity import DeviceInfo
 from homeassistant.util import slugify
 from ocpp.v16.enums import ChargePointStatus
 
-_LOGGER = logging.getLogger(__package__)
-
 from .api import CentralSystem
+from .chargepoint import SetVariableResult
 from .const import (
     CONF_CPID,
     CONF_CPIDS,
@@ -31,6 +30,8 @@ from .const import (
     ICON,
 )
 from .enums import ConfigurationKey, HAChargerServices, HAChargerStatuses
+
+_LOGGER = logging.getLogger(__package__)
 
 
 # Switch configuration definitions
@@ -339,7 +340,16 @@ class ChargePointSwitch(SwitchEntity):
                 )
                 await self.async_remove()
                 return
-            self._state = True
+            if result is None or result == SetVariableResult.accepted:
+                self._state = True
+                return
+
+            _LOGGER.debug(
+                "Configuration key %s on %s reported %s during turn_on; keeping current state",
+                self.entity_description.config_key,
+                self.entity_id,
+                result,
+            )
             return
 
         target_conn = self.connector_id if self.entity_description.per_connector else 0
@@ -367,7 +377,16 @@ class ChargePointSwitch(SwitchEntity):
                 )
                 await self.async_remove()
                 return
-            self._state = False
+            if result is None or result == SetVariableResult.accepted:
+                self._state = False
+                return
+
+            _LOGGER.debug(
+                "Configuration key %s on %s reported %s during turn_off; keeping current state",
+                self.entity_description.config_key,
+                self.entity_id,
+                result,
+            )
             return
 
         target_conn = self.connector_id if self.entity_description.per_connector else 0
