@@ -31,7 +31,7 @@ from custom_components.ocpp.enums import (
     Profiles as prof,
 )
 from custom_components.ocpp.number import NUMBERS
-from custom_components.ocpp.switch import SWITCHES
+from custom_components.ocpp.switch import SWITCHES, async_setup_entry as async_setup_switch_entry
 from custom_components.ocpp.ocppv16 import ChargePoint as ServerCP
 from ocpp.routing import on
 from ocpp.v16 import ChargePoint as cpclass, call, call_result
@@ -131,6 +131,68 @@ async def test_switches(hass, cpid, socket_enabled):
 
 
 test_switches.__test__ = False
+
+
+async def test_config_switch_not_created_when_key_is_unsupported(hass):
+    """The config-backed switch should be omitted when the charger reports the key as unsupported."""
+
+    class DummyCP:
+        async def get_configuration(self, key):
+            if key == ckey.unlock_connector_on_ev_side_disconnect.value:
+                return "Unknown"
+            return "true"
+
+    class DummyCentralSystem:
+        def __init__(self, cpid: str):
+            self.cpids = {cpid: cpid}
+            self.charge_points = {cpid: DummyCP()}
+
+    cpid = "cp-test"
+    entry = SimpleNamespace(
+        entry_id="test-entry",
+        data={CONF_CPIDS: [{cpid: {CONF_CPID: cpid}}]},
+    )
+    hass.data[OCPP_DOMAIN] = {entry.entry_id: DummyCentralSystem(cpid)}
+
+    created_entities = []
+
+    def async_add_devices(entities, *_args, **_kwargs):
+        created_entities.extend(entities)
+
+    await async_setup_switch_entry(hass, entry, async_add_devices)
+
+    assert not any(
+        entity.entity_description.key == "unlock_connector_on_ev_side_disconnect"
+        for entity in created_entities
+    )
+
+
+async def test_config_switch_is_created_before_charge_point_exists(hass):
+    """The config-backed switch should still be created before the charger connection object exists."""
+
+    class DummyCentralSystem:
+        def __init__(self, cpid: str):
+            self.cpids = {cpid: cpid}
+            self.charge_points = {}
+
+    cpid = "cp-test"
+    entry = SimpleNamespace(
+        entry_id="test-entry",
+        data={CONF_CPIDS: [{cpid: {CONF_CPID: cpid}}]},
+    )
+    hass.data[OCPP_DOMAIN] = {entry.entry_id: DummyCentralSystem(cpid)}
+
+    created_entities = []
+
+    def async_add_devices(entities, *_args, **_kwargs):
+        created_entities.extend(entities)
+
+    await async_setup_switch_entry(hass, entry, async_add_devices)
+
+    assert any(
+        entity.entity_description.key == "unlock_connector_on_ev_side_disconnect"
+        for entity in created_entities
+    )
 
 
 async def test_buttons(hass, cpid, socket_enabled):

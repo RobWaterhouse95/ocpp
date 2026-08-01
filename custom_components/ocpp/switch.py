@@ -97,8 +97,8 @@ SWITCHES: Final[list[OcppSwitchDescription]] = [
         per_connector=True,
     ),
     OcppSwitchDescription(
-        key="permanent_cable_lock",
-        name="Permanent Cable Lock",
+        key="unlock_connector_on_ev_side_disconnect",
+        name="Unlock Connector on EV Disconnect",
         icon="mdi:lock",
         config_key=ConfigurationKey.unlock_connector_on_ev_side_disconnect.value,
         config_on_value="false",
@@ -143,6 +143,28 @@ async def async_setup_entry(hass, entry, async_add_devices):
                     ent_reg.async_remove(stale_eid)
 
         for desc in SWITCHES:
+            if desc.config_key is not None:
+                cp_id = central_system.cpids.get(cpid, cpid)
+                cp = central_system.charge_points.get(cp_id)
+                if cp is None:
+                    # The charger connection has not been established yet. We still
+                    # need to create the entity so it can be populated once the
+                    # charge point becomes available.
+                    pass
+                else:
+                    try:
+                        value = await cp.get_configuration(desc.config_key)
+                    except Exception as ex:
+                        _LOGGER.debug(
+                            "Skipping switch %s for %s: unsupported or unavailable (%s)",
+                            desc.key,
+                            cpid,
+                            ex,
+                        )
+                        continue
+                    if value is None or str(value).strip().lower() == "unknown":
+                        continue
+
             if desc.per_connector:
                 # Only create Connector Availability switches for multi-connector chargers
                 if desc.key == "connnector_availability" and num_connectors <= 1:
@@ -268,15 +290,6 @@ class ChargePointSwitch(SwitchEntity):
         try:
             value = await cp.get_configuration(self.entity_description.config_key)
         except Exception as ex:
-            if "unknown" in str(ex).lower():
-                _LOGGER.debug(
-                    "Configuration key %s unsupported on %s: %s",
-                    self.entity_description.config_key,
-                    self.entity_id,
-                    ex,
-                )
-                await self.async_remove()
-                return
             _LOGGER.debug(
                 "Failed to probe configuration key %s for %s: %s",
                 self.entity_description.config_key,
